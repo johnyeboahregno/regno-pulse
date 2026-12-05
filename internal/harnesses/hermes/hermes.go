@@ -43,7 +43,7 @@ func (hermes) Classify(name string, argv []string) (string, bool) {
 	}
 	isHermes := base0 == "hermes" || base0 == "hermes-agent" || strings.Contains(j, "hermes_cli") || strings.Contains(j, "hermes-agent"+string(filepath.Separator)) ||
 		strings.Contains(j, "/hermes-agent/") || strings.EqualFold(strings.TrimSuffix(name, ".exe"), "hermes")
-	if !isHermes {
+	if !isHermes && len(argv) > 1 {
 		for _, a := range argv[1:min(3, len(argv))] {
 			if b := strings.ToLower(strings.TrimSuffix(filepath.Base(a), ".exe")); b == "hermes" || b == "hermes-agent" {
 				isHermes = true

@@ -124,12 +124,21 @@ func Get(id string) Plugin {
 	return registry[id]
 }
 
-// Classify asks every plugin about a process.
+// Classify asks every plugin about a process. A plugin that panics on an odd process is skipped.
 func Classify(name string, argv []string) (string, string, bool) {
 	for _, p := range All() {
-		if role, ok := p.Classify(name, argv); ok {
+		if role, ok := classifyOne(p, name, argv); ok {
 			return role, p.ID(), true
 		}
 	}
 	return "", "", false
+}
+
+func classifyOne(p Plugin, name string, argv []string) (role string, ok bool) {
+	defer func() {
+		if recover() != nil {
+			role, ok = "", false
+		}
+	}()
+	return p.Classify(name, argv)
 }
