@@ -44,6 +44,11 @@ func Llama(o LlamaOptions) *httptest.Server {
 		fmt.Fprint(w, `{"object":"list","data":[{"id":"qwen3-4b","object":"model","owned_by":"llamacpp","meta":{"n_ctx_train":40960,"size":2497280256}}]}`)
 	})
 	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) { chat(w, r, o) })
+	mux.HandleFunc("/tokenize", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Content string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		_ = json.NewEncoder(w).Encode(map[string]any{"tokens": make([]int, len(req.Content)/5)}) // 5 characters per token
+	})
 	return httptest.NewServer(mux)
 }
 

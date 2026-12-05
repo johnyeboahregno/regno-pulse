@@ -74,3 +74,15 @@ func TestProbeNothingListening(t *testing.T) {
 		t.Fatalf("got %+v", ep)
 	}
 }
+
+func TestProbeListenerMissedByPortScan(t *testing.T) {
+	srv := testutil.Llama(testutil.LlamaOptions{})
+	defer srv.Close()
+	env := sysinfo.New()
+	env.WSL = false // and PortOwner is empty: the scan "missed" it
+	ep := &core.Endpoint{Root: srv.URL}
+	Probe(context.Background(), env, ep)
+	if !ep.Ready || ep.Engine != "llamacpp" {
+		t.Fatalf("a listener the port scan missed must still be probed: %+v", ep)
+	}
+}

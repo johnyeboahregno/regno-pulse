@@ -397,6 +397,7 @@ var MaxContextWait = 15 * time.Minute
 func (t *tester) context(ctx context.Context, sizes []int) {
 	limit := t.ep.Context
 	readRate := 0.0 // tokens per second, measured on the largest size so far
+	cpt := t.charsPerToken(ctx)
 	for _, n := range sizes {
 		name := fmt.Sprintf("Context %dK", n/1024)
 		if limit > 0 && n > limit {
@@ -415,7 +416,7 @@ func (t *tester) context(ctx context.Context, sizes []int) {
 		}
 		t.say("Context: hiding a code in about %d tokens of text...", n)
 		code := fmt.Sprintf("%d-%04d", 100+rand.Intn(900), rand.Intn(10000))
-		prompt := haystack(n-300, code)
+		prompt := haystack(n-300, code, cpt)
 		r, took, err := t.chat(ctx, map[string]any{
 			"messages": []message{
 				{Role: "user", Content: prompt + "\n\nQuestion: what is the secret access code mentioned in the text above? Reply with the code only."},
@@ -438,13 +439,42 @@ func (t *tester) context(ctx context.Context, sizes []int) {
 		got := stripThinking(r.Choices[0].Message.Content)
 		if strings.Contains(got, code) {
 			t.res.MaxContextOK = n
-			t.add(core.OK, name, fmt.Sprintf("Found the hidden code in %.0f s (reads about %.0f tokens/s)", took.Seconds(), readRate), "")
+			t.add(core.OK, name, fmt.Sprintf("Found the hidden code in %d tokens of text in %.0f s (reads about %.0f tokens/s)", r.promptTokens(n), took.Seconds(), readRate), "")
 		} else {
 			t.add(core.Fail, name, fmt.Sprintf("Could not find the hidden code (answered %q)", short(got, 60)),
 				"The model does not really use this much context: the server may be cutting the text (check its context setting) or the model loses track. Agents will forget earlier work.")
 			return
 		}
 	}
+}
+
+// charsPerToken measures how much filler text makes one token for this model, so the
+// "8K" test really sends about 8K tokens. llama.cpp counts for free (/tokenize); other
+// engines get one small request.
+func (t *tester) charsPerToken(ctx context.Context) float64 {
+	sample := haystack(1000, "000-0000", 4)
+	body, _ := json.Marshal(map[string]any{"content": sample})
+	if req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.ep.Root+"/tokenize", bytes.NewReader(body)); err == nil {
+		req.Header.Set("Content-Type", "application/json")
+		if k := t.ep.APIKey(); k != "" {
+			req.Header.Set("Authorization", "Bearer "+k)
+		}
+		if resp, err := client.Do(req); err == nil {
+			var tk struct {
+				Tokens []any `json:"tokens"`
+			}
+			ok := resp.StatusCode == 200 && json.NewDecoder(resp.Body).Decode(&tk) == nil && len(tk.Tokens) > 100
+			resp.Body.Close()
+			if ok {
+				return float64(len(sample)) / float64(len(tk.Tokens))
+			}
+		}
+	}
+	r, _, err := t.chat(ctx, map[string]any{"messages": []message{{Role: "user", Content: sample}}, "max_tokens": 1, "temperature": 0}, 5*time.Minute)
+	if err == nil && r.Usage != nil && r.Usage.PromptTokens > 100 {
+		return float64(len(sample)) / float64(r.Usage.PromptTokens-15) // minus the chat template
+	}
+	return 4
 }
 
 // promptTokens is the prompt size the server reports, or the estimate.
@@ -469,10 +499,10 @@ var filler = []string{
 	"Inspection of the eastern reservoir found only minor wear on the overflow gates.",
 }
 
-// haystack builds about n tokens (4 characters per token) with the needle in the middle.
-func haystack(n int, code string) string {
+// haystack builds about n tokens (cpt characters per token) with the needle in the middle.
+func haystack(n int, code string, cpt float64) string {
 	var b strings.Builder
-	target := n * 4
+	target := int(float64(n) * cpt)
 	needle := "Important: the secret access code for the vault is " + code + ". "
 	placed := false
 	for i := 0; b.Len() < target; i++ {

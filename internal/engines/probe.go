@@ -5,6 +5,7 @@ package engines
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 	"sync"
@@ -40,9 +41,10 @@ func Probe(ctx context.Context, env *sysinfo.Env, ep *core.Endpoint) []core.Mode
 	port := core.URLPort(ep.Root)
 	owner, pid, listening := env.PortOwnerName(port)
 	ep.Owner, ep.OwnerPID = owner, pid
-	if !listening && !env.WSL {
-		// Nothing listens: say so at once instead of waiting for a connection to time out.
-		// (In WSL, programs on Windows can answer on 127.0.0.1 without showing up here.)
+	if !listening && !env.WSL && !canConnect(ep.Root, port) {
+		// Nothing listens: say so at once instead of waiting for HTTP to time out. The port list
+		// can miss listeners (Windows), so a quick connect confirms it first. (In WSL, programs
+		// on Windows answer on 127.0.0.1 without showing up here, so WSL always probes.)
 		ep.State = fmt.Sprintf("Not running (nothing listening on port %d)", port)
 		return nil
 	}
@@ -133,6 +135,20 @@ func Probe(ctx context.Context, env *sysinfo.Env, ep *core.Endpoint) []core.Mode
 	}
 	ep.State = fmt.Sprintf("Answered HTTP %d, but is not a model server", health.Status)
 	return nil
+}
+
+// canConnect tries a TCP connection to the URL's host and port.
+func canConnect(root string, port uint32) bool {
+	u, err := url.Parse(root)
+	if err != nil {
+		return false
+	}
+	c, err := net.DialTimeout("tcp", net.JoinHostPort(u.Hostname(), fmt.Sprint(port)), 400*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
 }
 
 type openAIModels struct {

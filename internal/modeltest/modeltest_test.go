@@ -62,8 +62,8 @@ func TestNoToolCalling(t *testing.T) {
 }
 
 func TestContextForgotten(t *testing.T) {
-	// The server says 32K but forgets anything past ~40K characters (~10K tokens).
-	r := run(t, testutil.LlamaOptions{Tools: true, MaxChars: 40000}, Request{Tests: []string{Context}, Contexts: []int{8192, 32768}})
+	// The server says 32K but forgets anything past ~60K characters (~12K tokens at 5 chars each).
+	r := run(t, testutil.LlamaOptions{Tools: true, MaxChars: 60000}, Request{Tests: []string{Context}, Contexts: []int{8192, 32768}})
 	if c := check(t, r, "Context 8K"); c.Level != core.OK {
 		t.Errorf("8K: %+v", c)
 	}
@@ -107,7 +107,7 @@ func TestStripThinking(t *testing.T) {
 }
 
 func TestHaystackHasNeedleInMiddle(t *testing.T) {
-	h := haystack(8000, "123-4567")
+	h := haystack(8000, "123-4567", 4)
 	i := strings.Index(h, "123-4567")
 	if i < len(h)/3 || i > 2*len(h)/3 {
 		t.Fatalf("needle at %d of %d", i, len(h))
@@ -121,5 +121,14 @@ func TestContextSkippedWhenTooSlow(t *testing.T) {
 	r := run(t, testutil.LlamaOptions{Tools: true}, Request{Tests: []string{Context}, Contexts: []int{8192, 32768}})
 	if c := check(t, r, "Context 32K"); c.Level != core.Info || !strings.Contains(c.Detail, "would take") {
 		t.Fatalf("got %+v", c)
+	}
+}
+
+func TestCharsPerTokenFromTokenize(t *testing.T) {
+	srv := testutil.Llama(testutil.LlamaOptions{})
+	defer srv.Close()
+	tt := &tester{ep: &core.Endpoint{Root: srv.URL}, model: "qwen3-4b", res: &Result{}}
+	if c := tt.charsPerToken(context.Background()); c < 4.9 || c > 5.1 {
+		t.Fatalf("chars per token %.2f, want 5 (the fake's /tokenize)", c)
 	}
 }
