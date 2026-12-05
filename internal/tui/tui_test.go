@@ -47,6 +47,7 @@ func fakeSnap() *core.Snapshot {
 
 type ui struct {
 	t      *testing.T
+	app    *App
 	sim    tcell.SimulationScreen
 	cancel context.CancelFunc
 	done   chan error
@@ -59,13 +60,17 @@ func start(t *testing.T) *ui {
 	t.Setenv("APPDATA", filepath.Join(home, "AppData"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	sim := tcell.NewSimulationScreen("UTF-8")
-	sim.Init()
-	sim.SetSize(140, 40)
+	ready := make(chan *App, 1)
 	testScreen = sim
-	t.Cleanup(func() { testScreen = nil })
+	testReady = func(a *App) {
+		sim.SetSize(140, 40) // after tview's Init, which resets the size
+		ready <- a
+	}
+	t.Cleanup(func() { testScreen, testReady = nil, nil })
 	ctx, cancel := context.WithCancel(context.Background())
 	u := &ui{t: t, sim: sim, cancel: cancel, done: make(chan error, 1)}
 	go func() { u.done <- Run(ctx, &fakeTarget{snap: fakeSnap()}) }()
+	u.app = <-ready
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -78,8 +83,25 @@ func start(t *testing.T) *ui {
 	return u
 }
 
+// text reads the screen on the UI goroutine, where drawing happens, so the two never overlap.
 func (u *ui) text() string {
-	cells, w, h := u.sim.GetContents()
+	var cells []tcell.SimCell
+	var w, h int
+	done := make(chan struct{})
+	u.app.app.QueueUpdate(func() {
+		c, ww, hh := u.sim.GetContents()
+		cells = make([]tcell.SimCell, len(c))
+		for i := range c {
+			cells[i] = tcell.SimCell{Runes: append([]rune(nil), c[i].Runes...)}
+		}
+		w, h = ww, hh
+		close(done)
+	})
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		return ""
+	}
 	var b strings.Builder
 	for y := 0; y < h; y++ {
 		for x := 0; x < w; x++ {

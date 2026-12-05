@@ -69,8 +69,11 @@ type App struct {
 	seq        int
 }
 
-// testScreen replaces the terminal in tests.
-var testScreen tcell.Screen
+// testScreen replaces the terminal in tests; testReady is then called with the app.
+var (
+	testScreen tcell.Screen
+	testReady  func(*App)
+)
 
 // Commands for the ":" box, in the order Tab offers them.
 var commands = []string{"checks", "components", "servers", "models", "tests", "procs", "logs", "actions", "system", "hosts", "host", "help", "report", "hermes", "quit"}
@@ -131,6 +134,9 @@ func Run(ctx context.Context, t target.Target) error {
 	a.app.SetRoot(a.root, true)
 	if testScreen != nil {
 		a.app.SetScreen(testScreen)
+		if testReady != nil {
+			testReady(a)
+		}
 	}
 
 	a.startLoop()
