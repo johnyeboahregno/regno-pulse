@@ -617,6 +617,8 @@ func newHelp(a *App) *textView {
 		k(":logs     7", "Every log found; Enter opens it live"),
 		k(":actions  8", "Things you can run on purpose, e.g. hermes doctor"),
 		k(":system   9", "Processor, memory, disk, GPU, proxy"),
+		k(":hosts", "Every machine: this one and those in hosts.yaml / ~/.ssh/config"),
+		k(":host <name>", "Show another machine (over SSH; nothing stays installed there)"),
 		k(":report", "Save a text report to your home folder and copy it"),
 		k(":hermes <dir>", "Use this Hermes folder (remembered)"),
 		k(":quit", "Leave (or ctrl-c)"),

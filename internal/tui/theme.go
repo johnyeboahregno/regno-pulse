@@ -6,6 +6,7 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/johnyeboahregno/regno-pulse/internal/core"
+	"github.com/rivo/tview"
 )
 
 // The Regno palette (the same colours as Regno Hermes Doctor for Linux).
@@ -84,3 +85,5 @@ var logo = func() []string {
 	out[5] += strings.Repeat(" ", w-len(out[5]))
 	return out
 }()
+
+func escape(s string) string { return tview.Escape(s) }

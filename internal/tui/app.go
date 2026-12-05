@@ -16,6 +16,7 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/johnyeboahregno/regno-pulse/internal/core"
 	"github.com/johnyeboahregno/regno-pulse/internal/modeltest"
+	"github.com/johnyeboahregno/regno-pulse/internal/remote"
 	"github.com/johnyeboahregno/regno-pulse/internal/report"
 	"github.com/johnyeboahregno/regno-pulse/internal/settings"
 	"github.com/johnyeboahregno/regno-pulse/internal/target"
@@ -57,13 +58,22 @@ type App struct {
 	flashTil   time.Time
 
 	refreshNow chan struct{}
+	loopStop   context.CancelFunc
+	targets    map[string]target.Target // every machine opened, by name (remote ones are closed at exit)
+	hosts      []remote.Host
+	fleetMu    sync.Mutex
+	fleet      map[string]*fleetEntry
+	hostsView  *tableView
 	mu         sync.Mutex
 	results    []*modeltest.Result
 	seq        int
 }
 
+// testScreen replaces the terminal in tests.
+var testScreen tcell.Screen
+
 // Commands for the ":" box, in the order Tab offers them.
-var commands = []string{"checks", "components", "servers", "models", "tests", "procs", "logs", "actions", "system", "help", "report", "hermes", "quit"}
+var commands = []string{"checks", "components", "servers", "models", "tests", "procs", "logs", "actions", "system", "hosts", "host", "help", "report", "hermes", "quit"}
 
 var aliases = map[string]string{"chk": "checks", "comp": "components", "co": "components", "srv": "servers", "svc": "servers", "mo": "models",
 	"proc": "procs", "ps": "procs", "log": "logs", "act": "actions", "sys": "system", "q": "quit", "q!": "quit", "exit": "quit", "h": "help", "?": "help"}
@@ -79,7 +89,9 @@ func Run(ctx context.Context, t target.Target) error {
 	b.HorizontalFocus, b.VerticalFocus = b.Horizontal, b.Vertical
 	b.TopLeftFocus, b.TopRightFocus, b.BottomLeftFocus, b.BottomRightFocus = b.TopLeft, b.TopRight, b.BottomLeft, b.BottomRight
 
-	a := &App{ctx: ctx, app: tview.NewApplication(), t: t, loading: true, refreshNow: make(chan struct{}, 1)}
+	a := &App{ctx: ctx, app: tview.NewApplication(), t: t, loading: true, refreshNow: make(chan struct{}, 1),
+		targets: map[string]target.Target{t.Name(): t}, fleet: map[string]*fleetEntry{}}
+	a.hosts, _ = remote.LoadHosts()
 	a.header = tview.NewBox()
 	a.header.SetDrawFunc(a.drawHeader)
 	a.bottom = tview.NewBox()
@@ -117,8 +129,11 @@ func Run(ctx context.Context, t target.Target) error {
 	a.app.SetInputCapture(a.keys)
 	a.app.SetAfterDrawFunc(a.drawSuggestion)
 	a.app.SetRoot(a.root, true)
+	if testScreen != nil {
+		a.app.SetScreen(testScreen)
+	}
 
-	go a.collectLoop()
+	a.startLoop()
 	go func() {
 		<-ctx.Done()
 		a.app.Stop()
@@ -127,24 +142,42 @@ func Run(ctx context.Context, t target.Target) error {
 	for _, v := range a.stack {
 		v.Close()
 	}
+	for _, t := range a.targets {
+		t.Close() // deletes Regno Pulse from remote machines
+	}
 	return err
 }
 
 // ---- data ----
 
-func (a *App) collectLoop() {
-	tick := time.NewTicker(5 * time.Second)
-	defer tick.Stop()
+// startLoop collects from the current machine until the machine changes or the app stops.
+func (a *App) startLoop() {
+	if a.loopStop != nil {
+		a.loopStop()
+	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.loopStop = cancel
+	go a.collectLoop(ctx, a.t)
+}
+
+func (a *App) collectLoop(ctx context.Context, t target.Target) {
+	every := 5 * time.Second
+	if t.Name() != "local" {
+		every = 20 * time.Second // over SSH each look runs the program on the machine
+	}
 	for {
-		start := time.Now()
-		s, err := a.t.Snapshot(a.ctx)
-		if a.ctx.Err() != nil {
+		s, err := t.Snapshot(ctx)
+		if ctx.Err() != nil {
 			return
 		}
+		a.setFleet(t.Name(), s, err)
 		a.app.QueueUpdateDraw(func() {
+			if a.t != t {
+				return
+			}
 			a.loading = false
 			if err != nil {
-				a.flash("Could not collect: "+err.Error(), cErr)
+				a.flash("Could not collect from "+t.Name()+": "+err.Error(), cErr)
 				return
 			}
 			a.snap = s
@@ -153,11 +186,10 @@ func (a *App) collectLoop() {
 				v.Refresh(s)
 			}
 		})
-		_ = start
 		select {
-		case <-a.ctx.Done():
+		case <-ctx.Done():
 			return
-		case <-tick.C:
+		case <-time.After(every):
 		case <-a.refreshNow:
 		}
 	}
@@ -189,6 +221,9 @@ func (a *App) push(v view) {
 func (a *App) replace(v view) {
 	for _, old := range a.stack {
 		old.Close()
+	}
+	if v != view(a.hostsView) {
+		a.hostsView = nil
 	}
 	a.stack = nil
 	for _, n := range a.pages.GetPageNames(false) {
@@ -338,6 +373,14 @@ func (a *App) command(text string) {
 		a.replace(newActions(a, ""))
 	case "system":
 		a.replace(newSystem(a))
+	case "hosts":
+		a.replace(newHosts(a))
+	case "host":
+		if arg == "" {
+			a.replace(newHosts(a))
+		} else {
+			a.switchTo(arg)
+		}
 	case "help":
 		a.push(newHelp(a))
 	case "report":
