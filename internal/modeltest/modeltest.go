@@ -426,6 +426,9 @@ func (t *tester) context(ctx context.Context, sizes []int) {
 		if err != nil {
 			if strings.HasPrefix(err.Error(), "no answer within") {
 				t.add(core.Warn, name, "Too slow to finish: "+err.Error(), "The model may still work at this size, just slowly. Try again when the machine is not busy, or use a smaller model.")
+			} else if dropped(err) {
+				t.add(core.Fail, name, "The model server stopped or dropped the connection while reading the text ("+err.Error()+")",
+					"The server most likely ran out of memory and was closed. Check its log and free memory (:system); use a smaller model or context, or close other programs.")
 			} else {
 				t.add(core.Fail, name, "Failed: "+err.Error(), "The model or server cannot take this much text. Raise the context setting (-c / num_ctx) if there is memory for it.")
 			}
@@ -540,4 +543,15 @@ func short(s string, n int) string {
 		return s[:n] + "..."
 	}
 	return s
+}
+
+// dropped says whether the server closed the connection mid-request (often: it crashed).
+func dropped(err error) bool {
+	m := strings.ToLower(err.Error())
+	for _, k := range []string{"forcibly closed", "connection reset", "eof", "broken pipe", "connection refused"} {
+		if strings.Contains(m, k) {
+			return true
+		}
+	}
+	return false
 }
