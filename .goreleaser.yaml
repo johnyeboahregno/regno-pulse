@@ -1,0 +1,44 @@
+version: 2
+project_name: regno-pulse
+
+before:
+  hooks:
+    - go mod tidy
+    - go test ./...
+
+builds:
+  - id: regno-pulse
+    main: ./cmd/regno-pulse
+    binary: regno-pulse
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/johnyeboahregno/regno-pulse/internal/core.Version={{ .Version }}
+      - -X github.com/johnyeboahregno/regno-pulse/internal/core.Date={{ time "2006-01-02" }}
+    goos: [windows, linux, darwin]
+    goarch: [amd64, arm64]
+
+# Plain programs, one per platform, named the way Pulse looks for them when it needs to copy
+# itself to a machine of another platform: regno-pulse-<os>-<arch>[.exe].
+archives:
+  - formats: [binary]
+    name_template: "{{ .ProjectName }}-{{ .Os }}-{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+changelog:
+  use: git
+  sort: asc
+  filters:
+    exclude: ["^docs:", "^test:"]
+
+release:
+  draft: false
+  prerelease: auto
+  extra_files:
+    - glob: ./install.sh

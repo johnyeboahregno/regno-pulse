@@ -12,5 +12,12 @@ First version.
   the model being tested and skips sizes that would take too long on a slow machine, saying why.
 - Text report, JSON snapshot (schema 1), logs and actions from the command line; the exit code is the
   worst result.
+- Other machines over SSH with nothing installed: hosts.yaml and ~/.ssh/config, strict known_hosts
+  checking (`hosts trust` to add a key after checking it), the program copied over SFTP and deleted
+  afterwards, release files for other platforms downloaded once and checked against checksums.
+  `--host` on every command, `fleet`, and `:hosts` / `:host` in the dashboard.
+- Exit code 3 when Pulse itself cannot do what was asked.
+- Releases: six programs and checksums built by GoReleaser on each version tag; `install.sh` checks
+  the checksum before installing.
 - Dashboard: checks, components, servers, models, tests, processes, live logs, actions and system
   views, with filters, describe pages, breadcrumbs and `:report`.
