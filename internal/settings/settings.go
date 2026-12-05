@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"github.com/johnyeboahregno/regno-pulse/internal/core"
 )
 
 // Settings saved in <config dir>/regno-pulse/settings.json.
@@ -13,13 +15,7 @@ type Settings struct {
 }
 
 // Path of the settings file.
-func Path() string {
-	d, err := os.UserConfigDir()
-	if err != nil {
-		d = filepath.Join(os.TempDir(), "regno-pulse-config")
-	}
-	return filepath.Join(d, "regno-pulse", "settings.json")
-}
+func Path() string { return filepath.Join(core.ConfigDir(), "settings.json") }
 
 // Load reads the settings; missing or broken files give empty settings.
 func Load() Settings {

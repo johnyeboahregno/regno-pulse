@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/johnyeboahregno/regno-pulse/internal/core"
 	"github.com/kevinburke/ssh_config"
 	"gopkg.in/yaml.v3"
 )
@@ -63,13 +64,7 @@ type hostsFile struct {
 
 // HostsPath is the hosts list: ~/.config/regno-pulse/hosts.yaml on Linux and macOS,
 // %AppData%\regno-pulse\hosts.yaml on Windows.
-func HostsPath() string {
-	d, err := os.UserConfigDir()
-	if err != nil {
-		d = filepath.Join(home(), ".config")
-	}
-	return filepath.Join(d, "regno-pulse", "hosts.yaml")
-}
+func HostsPath() string { return filepath.Join(core.ConfigDir(), "hosts.yaml") }
 
 // ExampleHosts is written to explain the format when there is no file yet.
 const ExampleHosts = `# Machines Regno Pulse can check over SSH. Nothing is installed on them: Pulse copies

@@ -43,7 +43,8 @@ func TestCLIRemote(t *testing.T) {
 	}
 	defer d.Close()
 
-	env := append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "SSH_AUTH_SOCK=")
+	env := append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "APPDATA="+filepath.Join(home, "AppData"),
+		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "SSH_AUTH_SOCK=")
 	pulse := func(args ...string) (string, int) {
 		cmd := exec.Command(bin, args...)
 		cmd.Env = env

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -68,6 +69,13 @@ Exit codes: report, json, test and fleet give the worst result: 0 fine or info, 
 `
 
 func main() {
+	// A crash must not look like a result (Go exits with 2 on a panic, which means "problem").
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Fprintf(os.Stderr, "regno-pulse: crashed: %v\n%s", r, debug.Stack())
+			os.Exit(3)
+		}
+	}()
 	args := os.Args[1:]
 	cmd := "tui"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {

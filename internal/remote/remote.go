@@ -32,7 +32,8 @@ type Remote struct {
 	bin    string // the program there
 	hermes string
 	// Binary, when set, is the program to copy (tests); otherwise BinaryFor finds it.
-	Binary string
+	Binary  string
+	lastErr string // stderr of the last run, for error messages
 }
 
 // New returns a remote target (it connects on first use).
@@ -223,6 +224,9 @@ func (r *Remote) pulse(ctx context.Context, stdout, stderr io.Writer, args ...st
 			w = io.MultiWriter(&errb, stderr)
 		}
 		code, err := run(ctx, c, r.command(bin, args...), stdout, w)
+		r.mu.Lock()
+		r.lastErr = core.Scrub(strings.TrimSpace(errb.String()))
+		r.mu.Unlock()
 		if err != nil {
 			r.drop()
 			if attempt == 0 && ctx.Err() == nil {
@@ -252,6 +256,19 @@ func notFound(s string) bool {
 	return strings.Contains(s, "not found") || strings.Contains(s, "no such file") || strings.Contains(s, "is not recognized")
 }
 
+func (r *Remote) stderrNote() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e := r.lastErr
+	if e == "" {
+		return ""
+	}
+	if len(e) > 2000 {
+		e = e[:2000] + "..."
+	}
+	return " - it said: " + e
+}
+
 // drop forgets a broken connection.
 func (r *Remote) drop() {
 	r.mu.Lock()
@@ -269,7 +286,7 @@ func (r *Remote) Snapshot(ctx context.Context) (*core.Snapshot, error) {
 	}
 	var s core.Snapshot
 	if err := json.Unmarshal(out.Bytes(), &s); err != nil {
-		return nil, fmt.Errorf("unreadable answer from %s: %v", r.h.Name, err)
+		return nil, fmt.Errorf("unreadable answer from %s: %v%s", r.h.Name, err, r.stderrNote())
 	}
 	if s.Schema != core.SchemaVersion {
 		return nil, fmt.Errorf("%s answered with schema %d, this program reads %d", r.h.Name, s.Schema, core.SchemaVersion)
@@ -318,7 +335,7 @@ func (r *Remote) RunTests(ctx context.Context, req modeltest.Request, out io.Wri
 	}
 	var res modeltest.Result
 	if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
-		return nil, fmt.Errorf("unreadable test result from %s: %v", r.h.Name, err)
+		return nil, fmt.Errorf("unreadable test result from %s: %v%s", r.h.Name, err, r.stderrNote())
 	}
 	return &res, nil
 }

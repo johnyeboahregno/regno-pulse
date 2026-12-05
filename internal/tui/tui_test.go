@@ -55,6 +55,8 @@ type ui struct {
 func start(t *testing.T) *ui {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", filepath.Join(home, "AppData"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	sim := tcell.NewSimulationScreen("UTF-8")
 	sim.Init()

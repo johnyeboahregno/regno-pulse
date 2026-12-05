@@ -30,6 +30,8 @@ func setup(t *testing.T) (*testutil.SSHD, Host, string) {
 	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", filepath.Join(home, "AppData"))
 	t.Setenv("SSH_AUTH_SOCK", "")
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 
@@ -149,6 +151,8 @@ func TestChangedHostKeyRefused(t *testing.T) {
 func TestHostsFileAndSSHConfig(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", filepath.Join(home, "AppData"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	os.MkdirAll(filepath.Dir(HostsPath()), 0o755)
 	os.WriteFile(HostsPath(), []byte("hosts:\n  - name: studio\n    address: 10.0.0.5:2222\n    user: john\n    key: ~/.ssh/k\n"), 0o644)
